@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KRKNF Deep Dive · June 2026</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --abyss:#04101A;
+  --surface:#0A1E2E;
+  --panel:#0D2538;
+  --panel2:#0B2031;
+  --line:#1C3A50;
+  --sonar:#34E0B8;
+  --sonarDim:#1E8F77;
+  --amber:#F2A93B;
+  --red:#E86A5E;
+  --ink:#DCEAF2;
+  --mute:#7D97A8;
+  --deep:#020A12;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  background:var(--abyss);
+  color:var(--ink);
+  font-family:'IBM Plex Sans',sans-serif;
+  font-size:15px;
+  line-height:1.55;
+  overflow-x:hidden;
+}
+.wrap{max-width:760px;margin:0 auto;padding:0 18px}
+
+/* ===== HEADER / SONAR ===== */
+header{
+  position:relative;
+  padding:42px 0 30px;
+  background:linear-gradient(180deg,#0E2A40 0%,var(--abyss) 100%);
+  overflow:hidden;
+}
+.sonar{
+  position:absolute;top:-110px;right:-110px;width:340px;height:340px;
+  border-radius:50%;
+  border:1px solid rgba(52,224,184,.18);
+  pointer-events:none;
+}
+.sonar::before,.sonar::after{
+  content:'';position:absolute;inset:0;border-radius:50%;
+  border:1px solid rgba(52,224,184,.14);
+  animation:ping 4.5s ease-out infinite;
+}
+.sonar::after{animation-delay:2.25s}
+@keyframes ping{0%{transform:scale(.35);opacity:.9}100%{transform:scale(1.15);opacity:0}}
+@media (prefers-reduced-motion:reduce){.sonar::before,.sonar::after{animation:none}}
+.eyebrow{
+  font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.22em;
+  color:var(--sonar);text-transform:uppercase;margin-bottom:10px;
+}
+h1{
+  font-family:'Barlow Condensed',sans-serif;font-weight:700;
+  font-size:clamp(40px,9vw,64px);line-height:.95;letter-spacing:.01em;
+  text-transform:uppercase;
+}
+h1 span{color:var(--sonar)}
+.sub{color:var(--mute);margin-top:10px;font-size:14px;max-width:540px}
+.tickerbar{
+  margin-top:24px;display:flex;flex-wrap:wrap;gap:10px 22px;
+  font-family:'IBM Plex Mono',monospace;font-size:12.5px;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:12px 0;
+}
+.tickerbar b{color:var(--sonar);font-weight:600}
+.tickerbar .dn{color:var(--red)}
+
+/* ===== DEPTH MARKERS ===== */
+.depth{
+  display:flex;align-items:center;gap:12px;
+  font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.2em;
+  color:var(--sonarDim);text-transform:uppercase;
+  margin:54px 0 18px;
+}
+.depth::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.depth .m{color:var(--sonar);font-weight:600}
+h2{
+  font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:30px;
+  text-transform:uppercase;letter-spacing:.02em;margin-bottom:14px;
+}
+h3{
+  font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:20px;
+  letter-spacing:.03em;text-transform:uppercase;color:var(--sonar);margin:22px 0 8px;
+}
+p{color:#B9CCD8;margin-bottom:12px}
+p strong{color:var(--ink)}
+.note{font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--mute);margin-top:8px}
+
+/* ===== CARDS ===== */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:16px 0}
+.card{
+  background:var(--panel);border:1px solid var(--line);border-radius:6px;
+  padding:14px 14px 12px;
+}
+.card .k{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.14em;color:var(--mute);text-transform:uppercase}
+.card .v{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:30px;margin-top:4px;line-height:1}
+.card .d{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--mute);margin-top:5px}
+.v.up{color:var(--sonar)} .v.warn{color:var(--amber)} .v.dn{color:var(--red)}
+
+/* position banner */
+.pos{
+  background:linear-gradient(135deg,#0E2C42,#0A2233);
+  border:1px solid var(--sonarDim);border-radius:8px;
+  padding:18px;margin:20px 0;
+}
+.pos .k{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.2em;color:var(--sonar);text-transform:uppercase}
+.pos .big{font-family:'Barlow Condensed',sans-serif;font-weight:700;font-size:42px;line-height:1.05;margin:6px 0 2px}
+.pos .row{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:10px;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--mute)}
+.pos .row b{color:var(--ink);font-weight:600}
+
+/* charts */
+.chartbox{
+  background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+  padding:16px 12px 8px;margin:16px 0;
+}
+.chartbox .t{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.16em;color:var(--mute);text-transform:uppercase;margin-bottom:10px;padding-left:4px}
+.chartwrap{position:relative;height:240px}
+
+/* tables */
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px}
+th{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);text-align:left;padding:8px 8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid rgba(28,58,80,.5);color:#C5D7E2}
+td:first-child{color:var(--ink)}
+.num{font-family:'IBM Plex Mono',monospace;font-size:12.5px;text-align:right}
+th.num{text-align:right}
+.pos-c{color:var(--sonar)} .neg-c{color:var(--red)} .amb-c{color:var(--amber)}
+
+/* bull bear */
+.bb{display:grid;grid-template-columns:1fr;gap:12px;margin:16px 0}
+@media(min-width:620px){.bb{grid-template-columns:1fr 1fr}}
+.bull,.bear{border-radius:6px;padding:16px}
+.bull{background:rgba(52,224,184,.06);border:1px solid rgba(52,224,184,.35)}
+.bear{background:rgba(232,106,94,.06);border:1px solid rgba(232,106,94,.35)}
+.bull h4,.bear h4{font-family:'Barlow Condensed',sans-serif;font-size:19px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:10px}
+.bull h4{color:var(--sonar)} .bear h4{color:var(--red)}
+.bb ul{list-style:none}
+.bb li{padding:6px 0 6px 18px;position:relative;font-size:13.5px;color:#C5D7E2;border-bottom:1px solid rgba(28,58,80,.4)}
+.bb li:last-child{border-bottom:none}
+.bull li::before{content:'▲';position:absolute;left:0;top:7px;font-size:9px;color:var(--sonar)}
+.bear li::before{content:'▼';position:absolute;left:0;top:7px;font-size:9px;color:var(--red)}
+
+/* catalyst timeline */
+.cat{border-left:2px solid var(--line);margin:18px 0 6px 6px;padding-left:18px}
+.cat .item{position:relative;padding-bottom:18px}
+.cat .item::before{
+  content:'';position:absolute;left:-24px;top:5px;width:9px;height:9px;border-radius:50%;
+  background:var(--abyss);border:2px solid var(--sonar);
+}
+.cat .when{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.15em;color:var(--sonar);text-transform:uppercase}
+.cat .what{font-size:14px;color:#C5D7E2;margin-top:2px}
+
+/* verdict */
+.verdict{
+  background:linear-gradient(180deg,#0D2538,#08192A);
+  border:1px solid var(--sonarDim);border-radius:8px;padding:20px;margin:18px 0;
+}
+.verdict .k{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.22em;color:var(--sonar);text-transform:uppercase;margin-bottom:8px}
+
+/* customer wall */
+.band{margin:14px 0 18px}
+.band .bk{font-family:'IBM Plex Mono',monospace;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;margin-bottom:8px}
+.band.def .bk{color:var(--sonar)}
+.band.com .bk{color:var(--amber)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{
+  font-family:'IBM Plex Mono',monospace;font-size:11px;color:#B9CCD8;
+  border:1px solid var(--line);border-radius:3px;padding:4px 8px;
+  background:rgba(13,37,56,.5);white-space:nowrap;
+}
+.band.def .chips span{border-color:rgba(52,224,184,.3)}
+.band.com .chips span{border-color:rgba(242,169,59,.28)}
+.chips span.gov{background:rgba(52,224,184,.08)}
+
+/* uuv diagram */
+.uuvbox{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:14px 10px 10px;margin:16px 0}
+.uuvbox .t{font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:.16em;color:var(--mute);text-transform:uppercase;margin-bottom:6px;padding-left:4px}
+.uuvbox svg{width:100%;height:auto;display:block}
+
+footer{
+  padding:40px 0 60px;color:var(--mute);font-size:12px;
+  font-family:'IBM Plex Mono',monospace;
+  background:var(--deep);margin-top:60px;border-top:1px solid var(--line);
+}
+/* progressive darkening as you dive */
+section.zone1{background:var(--abyss)}
+section.zone2{background:#030D16}
+section.zone3{background:var(--deep)}
+section{padding-bottom:8px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="sonar"></div>
+  <div class="wrap">
+    <div class="eyebrow">Paradise Capital · All Depths Nominal · @Para_Capital · 10 June 2026</div>
+    <h1>Kraken<br><span>Robotics</span></h1>
+    <div class="sub">TSXV: PNG · OTCQB: KRKNF · Subsea sensors, power, and robotics for seabed warfare and offshore energy. All figures in USD. Kraken reports in Canadian dollars; I have converted everything at 0.73.</div>
+    <div class="tickerbar">
+      <div>LAST <b>US$4.87</b></div>
+      <div>MKT CAP <b>US$1.49B</b></div>
+      <div>52W <b>$1.94 / $8.13</b></div>
+      <div>VS HIGH <span class="dn">▼40%</span></div>
+      <div>NEXT ER <b>AUG 20</b></div>
+    </div>
+  </div>
+</header>
+
+<section class="zone1"><div class="wrap">
+
+  <div class="depth"><span class="m">0M</span><span>THE VESSEL · COMPANY + THESIS</span></div>
+  <h2>What Kraken Is</h2>
+  <p><strong>Kraken Robotics</strong> (TSXV: PNG, OTCQB: KRKNF) is a marine technology company headquartered in St. John's, Newfoundland, building the critical subsystems that make uncrewed underwater vehicles work: <strong>SeaPower pressure tolerant batteries</strong> for subsea endurance, <strong>synthetic aperture sonar (SAS)</strong> for ultra high resolution seabed imaging, the <strong>KATFISH</strong> towed sonar system, and robotics as a service operations for navies and offshore energy operators. With the pending acquisition of UK based <strong>Covelya Group</strong> (Sonardyne, EIVA, Forcys, Wavefront, Voyis, Chelsea Technologies), Kraken becomes the broadest pure play supplier of subsea sensing, navigation, communications, and power in the Western world, with operations across four continents and a customer base spanning virtually every NATO navy and major offshore energy operator.</p>
+
+  <h3>My thesis, in three layers</h3>
+  <p><strong>1. The undersea domain is becoming a primary theater.</strong> Sabotage of Baltic cables and pipelines, seabed infrastructure vulnerability, and the return of great power anti submarine warfare have made the underwater battlespace a structural NATO spending priority. Critical underwater infrastructure protection, mine countermeasures, and seabed surveillance are now funded line items across alliance budgets, and the spend is early in its cycle, not late.</p>
+  <p><strong>2. The UUV TAM is expanding faster than any other naval segment.</strong> Navies are shifting mass from crewed platforms to uncrewed underwater vehicles across every size class, from man portable systems to extra large autonomous submarines. Anduril, Boeing, HII, Northrop, General Dynamics, Saab, and a dozen others are all racing to field hulls. Every program that gets funded, in any country, by any prime, expands the addressable market for the subsystems inside.</p>
+  <p><strong>3. Kraken is the picks and shovels position.</strong> Kraken does not bet on which hull wins. Its batteries, sonar, navigation, and communications are platform agnostic and already designed into competing vehicles across the industry. In a gold rush among UUV primes, Kraken sells the shovels to all of them, capturing the sector's growth while diversifying away single program risk. Post Covelya, the content per vehicle multiplies, turning every new UUV program won by anyone into a Kraken revenue event.</p>
+
+  <div class="depth"><span class="m">100M</span><span>SURFACE · THE SETUP</span></div>
+  <div class="pos">
+    <div class="k">Current setup</div>
+    <div class="big">US$4.87</div>
+    <div class="row">
+      <div>FROM 52W LOW <b style="color:var(--sonar)">+151%</b></div>
+      <div>FROM 52W HIGH <b style="color:var(--red)">−40%</b></div>
+      <div>DEAL FINANCING PRICE <b>US$6.20</b></div>
+      <div>MKT CAP <b>US$1.49B</b></div>
+    </div>
+  </div>
+  <p>One framing I keep coming back to: in March, institutions wrote a <strong>US$294 million check at US$6.20 per subscription receipt</strong> to fund the Covelya deal. Today the stock trades meaningfully below the level sophisticated capital paid three months ago to underwrite the thesis. That is not a guarantee of anything, but it is a reference point for where informed money cleared.</p>
+
+  <h3>Technical posture</h3>
+  <div class="grid">
+    <div class="card"><div class="k">vs 50 Day SMA</div><div class="v dn">BELOW</div><div class="d">US$5.72 · ▼15%</div></div>
+    <div class="card"><div class="k">vs 200 Day SMA</div><div class="v dn">BROKEN</div><div class="d">US$5.01 SMA · $4.98 EMA</div></div>
+    <div class="card"><div class="k">RSI (14)</div><div class="v warn">39.5</div><div class="d">Weak, not yet oversold</div></div>
+    <div class="card"><div class="k">MACD (12,26)</div><div class="v dn">−0.11</div><div class="d">Sell signal</div></div>
+  </div>
+  <p>The tape has deteriorated. With today's 4.5% drop to US$4.87, price has <strong>broken below the 200 day average</strong> (SMA $5.01, EMA $4.98) for the first time since the run began, ending the consolidation thesis and putting the primary uptrend itself in question. Every tracked moving average from the 10 day through the 200 day now reads sell, with the 10 through 50 day cluster stacked between $5.40 and $5.72 forming a dense resistance ceiling overhead. The counterpoints: Williams %R at −97 and stochastic %K at 12.7 are pinned at deeply oversold extremes, RSI at 39.5 has not confirmed the breakdown with a sub 30 print, and ADX at 15.5 says this selloff has <strong>no trend strength behind it</strong>, the signature of capitulation drift rather than institutional distribution. What matters now is simple: a quick reclaim of the $5.00 level would mark this as a failed breakdown, historically one of the more bullish setups available, while acceptance below it opens air down to the low $4s. The technical breakdown is colliding with the fundamental calendar: the Covelya close lands within weeks, with the stock now roughly 22% below the US$6.20 the financing priced at.</p>
+
+
+  <div class="depth"><span class="m">200M</span><span>Q1 2026 · LATEST SOUNDINGS</span></div>
+  <h2>The Quarter That Just Printed</h2>
+  <p>Q1 results landed May 28. The headline numbers were in line with management's own framing of a seasonally light first quarter in a heavily second half weighted year.</p>
+  <div class="grid">
+    <div class="card"><div class="k">Revenue</div><div class="v up">$15.8M</div><div class="d">+35% YoY</div></div>
+    <div class="card"><div class="k">Product Rev</div><div class="v up">$10.1M</div><div class="d">+50% YoY</div></div>
+    <div class="card"><div class="k">Service Rev</div><div class="v">$5.8M</div><div class="d">+14% YoY</div></div>
+    <div class="card"><div class="k">Gross Margin</div><div class="v warn">56%</div><div class="d">vs 63% Q1'25</div></div>
+    <div class="card"><div class="k">Adj EBITDA</div><div class="v">$2.2M</div><div class="d">14% margin</div></div>
+    <div class="card"><div class="k">Cash</div><div class="v up">$79M</div><div class="d">+ $288M escrow</div></div>
+  </div>
+  <p>Product growth of 50% was driven by <strong>SeaPower battery and SAS demand</strong>, exactly the two lines my bull case rests on. The soft spots: gross margin compressed seven points on mix, and EBITDA margin slipped to 14% from 17% as headcount scaled ahead of revenue. Management is explicit that margin recovers through the year; the midpoint of guidance implies a <strong>26%+ EBITDA margin exit</strong>, so H2 has to deliver.</p>
+  <p>The net loss of $2.4 million looks worse than it is. Strip the $2.0 million of Covelya acquisition and restructuring costs and adjusted net income was slightly positive.</p>
+
+  <div class="chartbox">
+    <div class="t">Q1 revenue mix · product engine accelerating (US$M)</div>
+    <div class="chartwrap"><canvas id="mixChart"></canvas></div>
+  </div>
+
+  <div class="depth"><span class="m">600M</span><span>GROWTH TRAJECTORY</span></div>
+  <h2>Revenue: The Step Change</h2>
+  <p>Kraken has compounded revenue for years, but 2026 is the discontinuity. Standalone guidance of $120 to $128 million implies <strong>roughly 66% growth at the midpoint</strong>, and that is before a single dollar of Covelya. The combined entity did approximately $266 million in 2025 on a pro forma basis.</p>
+  <div class="chartbox">
+    <div class="t">Annual revenue, US$M · 2026E standalone guide midpoint · PF = pro forma combined 2025</div>
+    <div class="chartwrap"><canvas id="revChart"></canvas></div>
+  </div>
+  <div class="chartbox">
+    <div class="t">Adjusted EBITDA, US$M · 2026E guidance range</div>
+    <div class="chartwrap"><canvas id="ebitdaChart"></canvas></div>
+  </div>
+  <p>My honest caveat: Kraken has missed before. The original 2025 guide called for $88 to $99 million and the year closed at $75 million as orders slipped right. The 2026 number is better underpinned by visible backlog, but a guide this back loaded carries real execution risk, and the market will punish a second slip hard.</p>
+
+  <div class="depth"><span class="m">1,000M</span><span>ORDER BOOK</span></div>
+  <h2>$191M of 2026 Orders, and Counting</h2>
+  <p>To me this is the strongest single data point in the story. Year to date order intake across the two businesses now totals roughly <strong>$191 million</strong>, against a combined 2025 revenue base of $266 million. Kraken's own orders climbed from $64 million in mid April to $71 million by late May. Covelya's jumped from $99 million to $120 million in the same window. Demand is accelerating into the close, not stalling.</p>
+  <div class="chartbox">
+    <div class="t">Announced 2026 order intake, US$M · April 16 vs May 28 disclosures</div>
+    <div class="chartwrap"><canvas id="orderChart"></canvas></div>
+  </div>
+  <p>Order drivers on the Kraken side: SeaPower batteries and SAS to defence customers. On the Covelya side: Sonardyne navigation and positioning systems, plus Wavefront's Sentinel intruder detection and Vigilant forward looking sonar. Every one of these maps to the NATO critical underwater infrastructure and mine countermeasures spending wave.</p>
+
+  <div class="depth"><span class="m">1,500M</span><span>SHIP'S REGISTRY · WHO OWNS IT</span></div>
+  <h2>Ownership: A Retail Ship With Two Anchor Funds</h2>
+  <p>Kraken is unusual for a $2B+ company: <strong>roughly 71 to 74% of the float sits with the general public</strong>, institutions hold only about 23 to 26%, and insiders about 3.2%. That structure is a direct consequence of the TSX Venture listing, which blocks most large mandates from owning it. It is both the risk (retail flows drive the tape, hence the volatility) and the opportunity (an uplisting forces institutional discovery of a thin float).</p>
+  <div class="chartbox">
+    <div class="t">Ownership structure · % of shares outstanding</div>
+    <div class="chartwrap"><canvas id="ownChart"></canvas></div>
+  </div>
+  <table>
+    <tr><th>Holder</th><th class="num">Shares</th><th class="num">% O/S</th></tr>
+    <tr><td>Mawer Investment Management</td><td class="num">28.7M</td><td class="num pos-c">9.4%</td></tr>
+    <tr><td>PenderFund Capital</td><td class="num">22.3M</td><td class="num pos-c">7.3%</td></tr>
+    <tr><td>Greg Reid (CEO)</td><td class="num">7.4M</td><td class="num">2.4%</td></tr>
+    <tr><td>CI Global Asset Mgmt</td><td class="num">3.9M</td><td class="num">1.3%</td></tr>
+    <tr><td>Mirae Asset Global</td><td class="num">3.6M</td><td class="num">1.2%</td></tr>
+    <tr><td>FMR (Fidelity)</td><td class="num">3.3M</td><td class="num amb-c">1.1% ▼53%</td></tr>
+    <tr><td>NewGen Asset Mgmt</td><td class="num">2.0M</td><td class="num">0.7%</td></tr>
+    <tr><td>Top 25 combined</td><td class="num"></td><td class="num">~28.5%</td></tr>
+  </table>
+  <p>The way I read the registry: <strong>Mawer and Pender are the anchors</strong>, two respected Canadian quality growth shops holding nearly 17% between them, both flat through the recent volatility. Pender has nearly a quarter of an entire fund in this name, which is conviction. Fidelity cutting its stake by half is the one yellow flag I see on the sheet. CEO Greg Reid still holds 7.4 million shares (~US$36M) after selling 810,000 in mid 2025, so alignment remains substantial. Two structural changes are coming: <strong>Sonardyne Holdings receives ~$99M in stock at close</strong>, instantly becoming a top three holder with deep industry credibility, and the US$6.20 subscription receipt buyers convert to common, lifting institutional ownership well above 30%. The shareholder base is institutionalizing in real time. One more access point worth noting: <strong>the stock was recently added to Robinhood</strong>, opening it to a large US retail audience for the first time. I read that as the retail wave getting access ahead of the institutional one, since the venture listing still keeps most US funds out until an uplisting. Retail discovers it first, institutions get forced in later, and that sequencing is usually favorable for early holders.</p>
+
+</div></section>
+
+<section class="zone2"><div class="wrap">
+
+  <div class="depth"><span class="m">2,000M</span><span>COVELYA · THE TRANSFORMATION</span></div>
+  <h2>The $449M Bet That Changes Everything</h2>
+  <p>On March 3, Kraken agreed to acquire <strong>Covelya Group</strong>, the UK parent of Sonardyne, EIVA, Forcys, Wavefront, Voyis, and Chelsea Technologies. This is not a tuck in. It is a reverse scale acquisition: a company doing ~$75 million in revenue buying one doing $182 to $201 million.</p>
+  <table>
+    <tr><th>Deal Term</th><th class="num">Detail</th></tr>
+    <tr><td>Total consideration</td><td class="num">$449M</td></tr>
+    <tr><td>Cash portion</td><td class="num">$350M</td></tr>
+    <tr><td>Share consideration to seller</td><td class="num">$99M</td></tr>
+    <tr><td>Equity raise (subscription receipts)</td><td class="num">$294M @ US$6.20</td></tr>
+    <tr><td>Covelya 2025E revenue</td><td class="num">$182M to $201M</td></tr>
+    <tr><td>Covelya 2025E Adj EBITDA</td><td class="num">$44M to $49M</td></tr>
+    <tr><td>Covelya revenue CAGR since 2023</td><td class="num pos-c">24%</td></tr>
+    <tr><td>Implied multiple paid</td><td class="num">~9.7x EBITDA</td></tr>
+    <tr><td>Expected close</td><td class="num amb-c">End of Q2 2026</td></tr>
+  </table>
+  <p>At roughly 9.7x EBITDA for a 24% grower with attractive margins, Kraken paid a fair but not exuberant price, funded mostly with equity issued near the highs. Using expensive paper to buy cheaper cash flow is exactly what I want to see a serial acquirer do. Management guides to <strong>low to mid double digit EPS accretion in 2027</strong> including synergies.</p>
+  <h3>What Sonardyne actually adds</h3>
+  <p>Strategically, this fills the biggest hole in Kraken's stack. Kraken owned the eyes (SAS imaging) and the energy (SeaPower batteries). Sonardyne brings the <strong>inner ear: underwater navigation, positioning, and acoustic communications</strong>, the layer every autonomous underwater vehicle needs because GPS does not exist below the surface. Post close, Kraken sells nearly the full sensor and subsystem suite into every UUV program in the West, with ~750 added employees, 12 facilities across four continents, and 50 years of Sonardyne customer relationships including blue chip navies.</p>
+  <div class="chartbox">
+    <div class="t">Scale shift · 2025 revenue, US$M</div>
+    <div class="chartwrap"><canvas id="scaleChart"></canvas></div>
+  </div>
+
+  <h3>The combined customer base: 700+ accounts</h3>
+  <p>The merged company serves over <strong>700 customers</strong> across defence and commercial markets, and the roster reads like the entire Western maritime industrial base. On the defence side: <strong>Anduril, Lockheed Martin, Northrop Grumman, Boeing, HII, BAE Systems, L3Harris, Leidos, Saab, Elbit, QinetiQ, Teledyne, TKMS, and Exail</strong>, plus the US Navy, NAVSEA, NIWC Atlantic, the Royal Navy, Royal Canadian Navy, Royal Australian Navy, Danish Defence, and DRDC. Commercial spans <strong>Shell, BP, Equinor, ConocoPhillips, Petrobras, Repsol, TechnipFMC, Subsea7, Saipem, Fugro, Oceaneering, Van Oord, Ørsted, and Ocean Infinity</strong>, among others. Two things stand out to me from this list. Concentration risk is far lower than the standalone Kraken story carried. And nearly every UUV prime competing for Western navy programs is already a customer of one side of the house or the other, which means cross selling, not cold selling.</p>
+
+  <div class="band def">
+    <div class="bk">Defence · primes, integrators, navies</div>
+    <div class="chips">
+      <span>Anduril</span><span>Lockheed Martin</span><span>Northrop Grumman</span><span>Boeing</span><span>HII</span><span>BAE Systems</span><span>L3Harris</span><span>Leidos</span><span>Saab</span><span>Elbit Systems</span><span>QinetiQ</span><span>Teledyne</span><span>TKMS</span><span>Exail</span><span>Areté</span><span>JFD</span><span>ThayerMahan</span><span>MSubs</span><span>Cellula Robotics</span><span>Nauticus Robotics</span><span>Ocean Aero</span><span>ST Engineering</span><span>DSTA</span><span class="gov">US Navy</span><span class="gov">NAVSEA</span><span class="gov">NIWC Atlantic</span><span class="gov">Royal Navy</span><span class="gov">Royal Canadian Navy</span><span class="gov">Royal Australian Navy</span><span class="gov">Danish Defence</span><span class="gov">DRDC</span><span class="gov">RDDC</span>
+    </div>
+  </div>
+  <div class="band com">
+    <div class="bk">Commercial · energy, survey, offshore</div>
+    <div class="chips">
+      <span>Shell</span><span>BP</span><span>Equinor</span><span>ConocoPhillips</span><span>Petrobras</span><span>Repsol</span><span>EDF</span><span>Husky Energy</span><span>Ørsted</span><span>TechnipFMC</span><span>Subsea7</span><span>Saipem</span><span>Fugro</span><span>Oceaneering</span><span>Ocean Infinity</span><span>DOF Subsea</span><span>Van Oord</span><span>Boskalis</span><span>NKT</span><span>Ashtead Technology</span><span>FET</span><span>UTEC Geo services</span><span>SOFEC</span><span>SMD</span><span>MacArtney</span><span>Sulmara</span><span>UC San Diego</span>
+    </div>
+  </div>
+
+  <h3>Content per vehicle: the full stack manifest</h3>
+  <p>Kraken's own deal material shows what a single modern UUV now carries from the combined company, and to me it is the clearest picture of why this merger works:</p>
+
+  <div class="uuvbox">
+    <div class="t">One hull · nine subsystems · two sources, soon one</div>
+    <svg viewBox="0 0 740 560" xmlns="http://www.w3.org/2000/svg" font-family="'IBM Plex Mono',monospace">
+      <!-- legend -->
+      <rect x="40" y="22" width="10" height="10" fill="#34E0B8"/>
+      <text x="58" y="31" font-size="12.5" fill="#34E0B8" letter-spacing="2">KRAKEN ROBOTICS</text>
+      <rect x="520" y="22" width="10" height="10" fill="#F2A93B"/>
+      <text x="538" y="31" font-size="12.5" fill="#F2A93B" letter-spacing="2">COVELYA GROUP</text>
+
+      <!-- hull -->
+      <path d="M90,170 Q96,130 168,128 L505,128 Q585,132 632,170 Q585,208 505,212 L168,212 Q96,210 90,170 Z"
+            fill="rgba(52,224,184,.05)" stroke="rgba(52,224,184,.55)" stroke-width="1.5"/>
+      <!-- wireframe rings -->
+      <ellipse cx="180" cy="170" rx="7" ry="41" fill="none" stroke="rgba(52,224,184,.18)"/>
+      <ellipse cx="265" cy="170" rx="7" ry="42" fill="none" stroke="rgba(52,224,184,.18)"/>
+      <ellipse cx="395" cy="170" rx="7" ry="42" fill="none" stroke="rgba(52,224,184,.18)"/>
+      <ellipse cx="470" cy="170" rx="7" ry="41" fill="none" stroke="rgba(52,224,184,.18)"/>
+      <ellipse cx="545" cy="170" rx="6" ry="34" fill="none" stroke="rgba(52,224,184,.18)"/>
+      <!-- tail fins + propeller -->
+      <path d="M600,150 L622,132 L626,150 Z" fill="rgba(52,224,184,.25)"/>
+      <path d="M600,190 L622,208 L626,190 Z" fill="rgba(52,224,184,.25)"/>
+      <ellipse cx="648" cy="170" rx="6" ry="26" fill="none" stroke="rgba(52,224,184,.5)"/>
+      <ellipse cx="648" cy="170" rx="22" ry="7" fill="none" stroke="rgba(52,224,184,.35)"/>
+
+      <!-- KRAKEN components -->
+      <rect x="300" y="142" width="44" height="56" fill="#0A1E2E" stroke="#34E0B8" stroke-width="1.5"/>
+      <line x1="300" y1="161" x2="344" y2="161" stroke="rgba(52,224,184,.4)"/>
+      <line x1="300" y1="180" x2="344" y2="180" stroke="rgba(52,224,184,.4)"/>
+      <rect x="350" y="142" width="44" height="56" fill="#0A1E2E" stroke="#34E0B8" stroke-width="1.5"/>
+      <line x1="350" y1="161" x2="394" y2="161" stroke="rgba(52,224,184,.4)"/>
+      <line x1="350" y1="180" x2="394" y2="180" stroke="rgba(52,224,184,.4)"/>
+      <rect x="190" y="200" width="280" height="8" fill="rgba(52,224,184,.15)" stroke="#34E0B8" stroke-width="1.2"/>
+
+      <!-- COVELYA components -->
+      <line x1="480" y1="128" x2="480" y2="112" stroke="#F2A93B" stroke-width="1.5"/>
+      <circle cx="480" cy="110" r="4" fill="#F2A93B"/>
+      <rect x="428" y="138" width="20" height="16" rx="3" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+      <circle cx="250" cy="207" r="5" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+      <rect x="208" y="186" width="14" height="12" rx="2" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+      <rect x="178" y="174" width="14" height="12" rx="2" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+      <rect x="153" y="192" width="14" height="12" rx="2" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+      <circle cx="104" cy="176" r="6" fill="#0A1E2E" stroke="#F2A93B" stroke-width="1.5"/>
+
+      <!-- KRAKEN callouts -->
+      <text x="40" y="66" font-size="13" fill="#34E0B8">Kraken SeaPower Batteries</text>
+      <path d="M40,74 H340 V140" fill="none" stroke="rgba(52,224,184,.5)" stroke-width="1"/>
+      <text x="40" y="100" font-size="13" fill="#34E0B8">Kraken Synthetic Aperture Sonar</text>
+      <path d="M40,108 H230 V198" fill="none" stroke="rgba(52,224,184,.5)" stroke-width="1"/>
+
+      <!-- COVELYA callouts -->
+      <text x="710" y="296" font-size="13" fill="#F2A93B" text-anchor="end">Sonardyne Avtrak Acoustic Communications</text>
+      <path d="M480,116 V300 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="332" font-size="13" fill="#F2A93B" text-anchor="end">Sonardyne SprintNav Navigation + Positioning</text>
+      <path d="M438,154 V336 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="368" font-size="13" fill="#F2A93B" text-anchor="end">Sonardyne BlueComm Optical Communications</text>
+      <path d="M250,212 V372 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="404" font-size="13" fill="#F2A93B" text-anchor="end">Voyis Insight Pro Laser Scanner</text>
+      <path d="M215,198 V408 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="440" font-size="13" fill="#F2A93B" text-anchor="end">Voyis Insight Pro Stereo Camera</text>
+      <path d="M185,186 V444 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="476" font-size="13" fill="#F2A93B" text-anchor="end">Voyis Nova LED Panels</text>
+      <path d="M160,204 V480 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+      <text x="710" y="512" font-size="13" fill="#F2A93B" text-anchor="end">Wavefront Vigilant Forward Looking Sonar</text>
+      <path d="M104,182 V516 H712" fill="none" stroke="rgba(242,169,59,.45)" stroke-width="1"/>
+    </svg>
+  </div>
+  <table>
+    <tr><th>System</th><th class="num">Function</th><th class="num">Origin</th></tr>
+    <tr><td>SeaPower batteries</td><td class="num">Power and endurance</td><td class="num pos-c">Kraken</td></tr>
+    <tr><td>Synthetic Aperture Sonar</td><td class="num">Seabed imaging</td><td class="num pos-c">Kraken</td></tr>
+    <tr><td>Sonardyne SprintNav</td><td class="num">Navigation and positioning</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Sonardyne Avtrak</td><td class="num">Acoustic communications</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Sonardyne BlueComm</td><td class="num">Optical communications</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Voyis Insight Pro Laser Scanner</td><td class="num">3D seabed scanning</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Voyis Insight Pro Stereo Camera</td><td class="num">Optical imaging</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Voyis Nova LED Panels</td><td class="num">Subsea lighting</td><td class="num amb-c">Covelya</td></tr>
+    <tr><td>Wavefront Vigilant</td><td class="num">Forward looking sonar</td><td class="num amb-c">Covelya</td></tr>
+  </table>
+  <p>Nine major subsystems on one hull, every one supplied by the combined entity, with only the hull, propulsion, and autonomy software coming from the prime. Post close, Kraken's content per vehicle multiplies regardless of which OEM builds the platform. <strong>Each new UUV program won by anyone becomes a Kraken revenue event.</strong> That is the picks and shovels position in its purest form, and it converts the dollar content per hull from the battery story alone into something several times larger.</p>
+
+  <div class="depth"><span class="m">2,800M</span><span>THE ANDURIL VECTOR</span></div>
+  <h2>Ghost Shark and Dive LD: The Silent Ramp</h2>
+  <p>I think the single largest demand vector deserves its own section. Kraken is structurally levered to <strong>Anduril's entire subsea portfolio</strong>: Dive LD, Ghost Shark (the Dive XL derivative), Copperhead, and Seabed Sentry all carry Kraken SeaPower batteries, and several carry Kraken sensors. The relationship dates to 2021, before Anduril even acquired Dive Technologies, so Kraken is designed into the hulls, not bolted on.</p>
+  <p>The math that matters: <strong>each Ghost Shark carries roughly $2 million of Kraken batteries</strong>, plus sensor content on top. Anduril's Australian Ghost Shark program is backed by a contract north of $1.1 billion, and its Rhode Island facility is built to produce <strong>up to 200 Dive LD class hulls per year at full capacity</strong>. Even heavily discounted scenarios on that ramp imply battery demand measured in the hundreds of millions over time, against Kraken's entire 2025 revenue of $75 million. Kraken is not waiting on it passively: the <strong>new Nova Scotia battery plant came online Q1 2026</strong>, explicitly sized for North American UUV demand, and January brought <strong>$26 million of battery orders from three customers</strong> in a single announcement.</p>
+  <div class="chartbox">
+    <div class="t">Illustrative Anduril battery revenue at $2M content per hull, US$M/yr</div>
+    <div class="chartwrap"><canvas id="andurilChart"></canvas></div>
+  </div>
+  <p>The strategic beauty of the position, as I see it: <strong>Kraken does not need Anduril to beat Boeing, HII, or Northrop in UUV competitions</strong>. Batteries and SAS are platform agnostic; Teledyne, Terradepth, and multiple NATO navies are already buying for other hulls. Kraken wins whichever prime wins the underwater autonomy race. The Anduril ramp is simply the largest and fastest moving of several demand vectors, and notably, almost none of it is required to hit the current 2026 guide, making it optionality on top of the base case rather than a dependency inside it.</p>
+  <p class="note">Per hull content and ramp figures are third party and analyst estimates, not company disclosures. Anduril volumes, timing, and Kraken share of content are the key unknowns.</p>
+
+  <div class="depth"><span class="m">3,500M</span><span>VALUATION SOUNDING</span></div>
+  <h2>Valuation: My Math</h2>
+  <p>My rough pro forma math, post close. Approximately 318 million diluted shares today, plus ~47 million from the subscription receipts and ~16 million consideration shares, lands near <strong>380 million shares</strong>. At US$4.87 per share, that is about <strong>US$1.85B market cap</strong>. Escrowed proceeds plus existing cash roughly cover the $350 million cash payment, so enterprise value sits near market cap.</p>
+  <table>
+    <tr><th>Pro Forma Metric (est.)</th><th class="num">Value</th></tr>
+    <tr><td>Shares outstanding, post close</td><td class="num">~380M</td></tr>
+    <tr><td>Market cap @ US$4.87</td><td class="num">~US$1.85B</td></tr>
+    <tr><td>Combined 2026E revenue run rate</td><td class="num">~$315M to $330M</td></tr>
+    <tr><td>Combined 2026E Adj EBITDA</td><td class="num">~$77M to $84M</td></tr>
+    <tr><td>EV / Sales</td><td class="num amb-c">~5.7x</td></tr>
+    <tr><td>EV / EBITDA</td><td class="num amb-c">~23x</td></tr>
+  </table>
+  <p>Two ways to read 23x EBITDA. Against industrial peers it is rich. Against the defense tech cohort it is reasonable: KTOS trades north of 50x forward EBITDA with slower organic growth. Kraken at 23x for a business guiding 60%+ standalone growth, with a monopoly adjacent position in underwater navigation post Sonardyne, is, in my view, the <strong>cheapest pure play autonomy name in the sector</strong>. The pullback from $8.13 to $4.87 has compressed the multiple while the order book expanded. Combined guidance at close is the repricing event.</p>
+
+  <div class="depth"><span class="m">4,500M</span><span>PRICE TARGETS</span></div>
+  <h2>Where the Street Is, and Where I'd Map It</h2>
+  <p>The analyst tape is wide, which tells you how contested the name is. Consensus among roughly 13 covering analysts averages near <strong>US$7.95</strong>, against today's $4.87. The bookends: Desjardins resumed at <strong>Buy with a US$10.20 equivalent target</strong> after the Covelya announcement, calling it a globally scaled dual use subsea platform, while ATB Cormark sits at <strong>US$4.75 with a sell</strong> on valuation and integration risk. Scotiabank and Canaccord both sit near US$6.55, a Buy and a Hold respectively. (All targets are published in Canadian dollars; I have converted them.)</p>
+  <div class="chartbox">
+    <div class="t">Analyst targets vs current price, US$ per share (converted from C$)</div>
+    <div class="chartwrap"><canvas id="ptChart"></canvas></div>
+  </div>
+  <h3>My scenario targets · modeled estimates, not advice</h3>
+  <p>My framework: ~380M pro forma shares, EV/EBITDA multiple applied to forward year combined EBITDA. 2027E combined EBITDA of roughly $91 to 110M (Kraken organic growth + full year Covelya + partial synergies); 2028E of $102 to 153M depending on whether the UUV ramp materializes.</p>
+  <table>
+    <tr><th>EOY 2026</th><th class="num">Target (US$)</th><th class="num">vs Current</th></tr>
+    <tr><td class="neg-c">Bear · H2 slip or messy integration, 18x</td><td class="num">$3.80</td><td class="num neg-c">−22%</td></tr>
+    <tr><td>Base · clean close, guide intact, 25x</td><td class="num">$6.00</td><td class="num">+23%</td></tr>
+    <tr><td class="pos-c">Bull · strong combined guide + momentum, 32x</td><td class="num">$8.60</td><td class="num pos-c">+77%</td></tr>
+  </table>
+  <table>
+    <tr><th>EOY 2027</th><th class="num">Target (US$)</th><th class="num">vs Current</th></tr>
+    <tr><td class="neg-c">Bear · growth normalizes, no ramp, 16x</td><td class="num">$4.30</td><td class="num neg-c">−12%</td></tr>
+    <tr><td>Base · synergies land, steady orders, 24x</td><td class="num">$8.00</td><td class="num">+64%</td></tr>
+    <tr><td class="pos-c">Bull · Anduril ramp + uplisting, 30x</td><td class="num">$12.00</td><td class="num pos-c">+146%</td></tr>
+  </table>
+  <p>The skew is what matters to me. From US$4.87, the EOY 2026 base case offers ~23% upside with the bear case costing ~22%, a coin flip into the close on payoff but not on probability. The <strong>2027 picture is where asymmetry opens up</strong>: base case +64%, bull case +146%, because that is when full year Covelya consolidation, synergy capture, Anduril volume, and a possible uplisting can all stack. This is a name where the 2027 exit, not the 2026 one, does the heavy lifting in the return profile, which argues for position sizing that can be held through a noisy integration year.</p>
+
+</div></section>
+
+<section class="zone3"><div class="wrap">
+
+  <div class="depth"><span class="m">6,000M</span><span>HADAL ZONE · BULL VS BEAR</span></div>
+  <h2>How I See Both Sides</h2>
+  <div class="bb">
+    <div class="bull">
+      <h4>▲ Bull Case</h4>
+      <ul>
+        <li>Seabed warfare and critical underwater infrastructure protection is a structural NATO priority; Kraken sells the picks and shovels to every UUV program</li>
+        <li>$191M of 2026 orders already booked across the combined entity, accelerating quarter over quarter</li>
+        <li>Covelya adds navigation and comms monopoly assets (Sonardyne) at ~9.7x EBITDA, immediately accretive</li>
+        <li>Battery capacity just expanded; SeaPower is platform agnostic and wins regardless of which UUV maker wins</li>
+        <li>Institutions funded the deal at US$6.20 equivalent; stock trades ~22% below that level</li>
+        <li>SEFINE partnership opens Turkish and export markets for KATFISH plus ATR software upside</li>
+        <li>Combined guidance at close plus a potential future US uplisting are near term rerating triggers</li>
+      </ul>
+    </div>
+    <div class="bear">
+      <h4>▼ Bear Case</h4>
+      <ul>
+        <li>Integration risk is enormous: 750 new employees and 12 facilities absorbed by a company one third Covelya's size</li>
+        <li>Share count expands roughly 20%; accretion math depends on synergies materializing</li>
+        <li>Guidance credibility scar: 2025 initial guide of $88M to $99M closed at $75M</li>
+        <li>2026 is heavily H2 weighted again; any order slippage breaks the chart</li>
+        <li>Q1 margins compressed (GM 56% vs 63%, EBITDA 14% vs 17%)</li>
+        <li>TSXV listing and OTC liquidity cap institutional ownership; thin daily volume makes large positions slow to exit</li>
+        <li>Defense order timing is lumpy and politically exposed</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="depth"><span class="m">8,000M</span><span>CATALYST TRACK</span></div>
+  <h2>What Moves It From Here</h2>
+  <div class="cat">
+    <div class="item"><div class="when">Imminent · End of Q2 2026</div><div class="what">Covelya close. The single biggest event. Escrowed funds release, deal completes, integration begins.</div></div>
+    <div class="item"><div class="when">At close</div><div class="what">Combined 2026 guidance issued. First time the street can model the full entity. Likely the rerating trigger.</div></div>
+    <div class="item"><div class="when">Aug 20, 2026</div><div class="what">Q2 earnings. First read on whether the H2 ramp is materializing on schedule.</div></div>
+    <div class="item"><div class="when">Ongoing</div><div class="what">Order flow announcements. The cadence from $64M to $71M in six weeks is the tell I am watching.</div></div>
+    <div class="item"><div class="when">2026 to 2027</div><div class="what">Potential NASDAQ or NYSE uplisting as scale justifies it; would unlock index and institutional flows currently blocked by the venture listing.</div></div>
+  </div>
+
+  <div class="depth"><span class="m">10,900M</span><span>FULL DEPTH · VERDICT</span></div>
+  <div class="verdict">
+    <div class="k">My bottom line</div>
+    <p style="margin-bottom:10px">My thesis is intact and arguably stronger than when the stock was at $8. Orders are accelerating, the product engine grew 50%, and the Covelya close converts Kraken from a niche sensor maker into the broadest subsea autonomy supplier in the West, at a moment when NATO seabed spending is structurally rising.</p>
+    <p style="margin-bottom:10px">The real risks here are execution risks, not thesis risks: a back loaded year from a management team that has slipped a guide before, and the heaviest integration in company history starting this month. The next two quarters decide whether the US$6.20 institutional cohort was early or wrong.</p>
+    <p style="margin-bottom:10px">For full transparency on where I stand: <strong>I am long, it is a high percentage of my total holdings, and I will continue adding on further weakness despite the weak technicals.</strong> The 200 day breakdown is real and I am not dismissing it, but I view price weakness into a loaded catalyst calendar as accumulation opportunity, not exit signal. My conviction is in the order book and the structural position, not the chart.</p>
+    <p style="margin-bottom:0">What I am watching, in order of importance: the closing announcement and combined guide, the Aug 20 print, gross margin recovery toward the 26% EBITDA exit rate, and order announcement cadence. Weakness on integration noise with intact orders would be signal versus noise; weakness on order slowdown would be the thesis itself bending.</p>
+  </div>
+  <p class="note">Sources: Kraken Robotics Q1 2026 release (May 28, 2026), FY2025 release (Apr 16, 2026), Covelya acquisition release (Mar 3, 2026), market data as of Jun 9, 2026 close. All figures USD, converted from CAD at 0.73 where the company reports in Canadian dollars. Pro forma figures are my estimates. Disclosure: I am long Kraken Robotics and it represents a high percentage of my total holdings; I may add to or reduce the position at any time without notice. This is my personal research and opinion, not investment advice. · Paradise Capital · @Para_Capital on X</p>
+
+</div></section>
+
+<footer><div class="wrap">A PARADISE CAPITAL PUBLICATION · @PARA_CAPITAL · KRAKEN ROBOTICS DOSSIER · COMPILED 10 JUN 2026 · ALL DEPTHS NOMINAL</div></footer>
+
+<script>
+const C = {sonar:'#34E0B8', sonarDim:'rgba(52,224,184,.35)', amber:'#F2A93B', red:'#E86A5E', mute:'#7D97A8', line:'rgba(28,58,80,.6)', ink:'#DCEAF2'};
+Chart.defaults.font.family = "'IBM Plex Mono', monospace";
+Chart.defaults.font.size = 10.5;
+Chart.defaults.color = C.mute;
+
+function axes(yTitle){
+  return {
+    x:{grid:{color:'rgba(28,58,80,.25)'},ticks:{color:C.mute}},
+    y:{grid:{color:'rgba(28,58,80,.35)'},ticks:{color:C.mute},title:yTitle?{display:true,text:yTitle,color:C.mute,font:{size:10}}:undefined,beginAtZero:true}
+  };
+}
+
+new Chart(document.getElementById('mixChart'),{
+  type:'bar',
+  data:{labels:['Q1 2025','Q1 2026'],
+    datasets:[
+      {label:'Product',data:[6.7,10.1],backgroundColor:C.sonar,borderRadius:3,barPercentage:.55},
+      {label:'Service',data:[5.1,5.8],backgroundColor:'rgba(125,151,168,.55)',borderRadius:3,barPercentage:.55}
+    ]},
+  options:{maintainAspectRatio:false,scales:{x:{stacked:true,grid:{display:false}},y:{stacked:true,grid:{color:'rgba(28,58,80,.35)'},beginAtZero:true}},plugins:{legend:{position:'bottom',labels:{boxWidth:10,boxHeight:10}}}}
+});
+
+new Chart(document.getElementById('revChart'),{
+  type:'bar',
+  data:{labels:['2023','2024','2025','2026E','2025 PF'],
+    datasets:[{label:'Revenue US$M',
+      data:[51,67,75,124,266],
+      backgroundColor:['rgba(52,224,184,.4)','rgba(52,224,184,.55)','rgba(52,224,184,.75)',C.sonar,C.amber],
+      borderRadius:3,barPercentage:.6}]},
+  options:{maintainAspectRatio:false,scales:axes(),plugins:{legend:{display:false},
+    tooltip:{callbacks:{label:(c)=>'$'+c.parsed.y+'M'+(c.label==='2025 PF'?' combined w/ Covelya':'')}}}}
+});
+
+new Chart(document.getElementById('ebitdaChart'),{
+  type:'bar',
+  data:{labels:['2025 Actual','2026E Low','2026E High'],
+    datasets:[{data:[18.3,29,37],
+      backgroundColor:['rgba(52,224,184,.6)',C.sonarDim,C.sonar],
+      borderRadius:3,barPercentage:.5}]},
+  options:{maintainAspectRatio:false,scales:axes(),plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>'$'+c.parsed.y+'M Adj EBITDA'}}}}
+});
+
+new Chart(document.getElementById('orderChart'),{
+  type:'bar',
+  data:{labels:['Kraken','Covelya'],
+    datasets:[
+      {label:'As of Apr 16',data:[64,99],backgroundColor:'rgba(125,151,168,.5)',borderRadius:3,barPercentage:.6},
+      {label:'As of May 28',data:[71,120],backgroundColor:C.sonar,borderRadius:3,barPercentage:.6}
+    ]},
+  options:{maintainAspectRatio:false,scales:axes(),plugins:{legend:{position:'bottom',labels:{boxWidth:10,boxHeight:10}}}}
+});
+
+new Chart(document.getElementById('scaleChart'),{
+  type:'bar',
+  data:{labels:['Kraken standalone','Covelya','Combined'],
+    datasets:[{data:[75,191,266],
+      backgroundColor:['rgba(52,224,184,.55)','rgba(242,169,59,.7)',C.sonar],
+      borderRadius:3,barPercentage:.55}]},
+  options:{indexAxis:'y',maintainAspectRatio:false,
+    scales:{x:{grid:{color:'rgba(28,58,80,.35)'},beginAtZero:true},y:{grid:{display:false}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>'$'+c.parsed.x+'M 2025 revenue'}}}}
+});
+
+new Chart(document.getElementById('ownChart'),{
+  type:'doughnut',
+  data:{labels:['General Public ~71%','Institutions ~26%','Insiders ~3%'],
+    datasets:[{data:[71,25.8,3.2],
+      backgroundColor:['rgba(125,151,168,.45)',C.sonar,C.amber],
+      borderColor:'#04101A',borderWidth:3}]},
+  options:{maintainAspectRatio:false,cutout:'62%',
+    plugins:{legend:{position:'bottom',labels:{boxWidth:10,boxHeight:10,padding:12}}}}
+});
+
+new Chart(document.getElementById('andurilChart'),{
+  type:'bar',
+  data:{labels:['25 hulls/yr','50 hulls/yr','100 hulls/yr','200 hulls/yr'],
+    datasets:[{data:[50,100,200,400],
+      backgroundColor:['rgba(52,224,184,.35)','rgba(52,224,184,.55)','rgba(52,224,184,.75)',C.sonar],
+      borderRadius:3,barPercentage:.55}]},
+  options:{maintainAspectRatio:false,scales:axes('Battery revenue US$M'),
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>'~$'+c.parsed.y+'M/yr battery content'}}}}
+});
+
+new Chart(document.getElementById('ptChart'),{
+  type:'bar',
+  data:{labels:['ATB Cormark (Sell)','Canaccord (Hold)','Scotiabank (Buy)','Consensus avg','Desjardins (Buy)'],
+    datasets:[{data:[4.75,6.55,6.55,7.95,10.20],
+      backgroundColor:[C.red,'rgba(125,151,168,.5)','rgba(52,224,184,.55)',C.amber,C.sonar],
+      borderRadius:3,barPercentage:.55}]},
+  options:{indexAxis:'y',maintainAspectRatio:false,
+    scales:{x:{grid:{color:'rgba(28,58,80,.35)'},beginAtZero:true,title:{display:true,text:'US$ target · current US$4.87',color:C.mute,font:{size:10}}},y:{grid:{display:false}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{label:(c)=>'US$'+c.parsed.x+' target'}}}}
+});
+</script>
+</body>
+</html>
